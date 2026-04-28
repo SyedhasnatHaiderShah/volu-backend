@@ -1,13 +1,1333 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
-  provider = "prisma-client"
-  output   = "../generated/prisma"
+  provider = "prisma-client-js"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+// --- IDENTITY MODULE ---
+
+model User {
+  id               String    @id @default(uuid()) @db.Uuid
+  phone            String    @unique
+  phoneVerifiedAt  DateTime? @map("phone_verified_at") @db.Timestamptz
+  email            String?   @unique @map("email")
+  emailVerifiedAt  DateTime? @map("email_verified_at") @db.Timestamptz
+  passwordHash     String?   @map("password_hash")
+  name             String
+  locale           String    @default("en")
+  birthdate        DateTime? @db.Date
+  gender           String?
+  emirate          String?
+  isTourist        Boolean   @default(false) @map("is_tourist")
+  referredByUserId String?   @map("referred_by_user_id") @db.Uuid
+  socialAppleSub   String?   @unique @map("social_apple_sub")
+  socialGoogleSub  String?   @unique @map("social_google_sub")
+  metadata         Json      @default("{}")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz
+
+  referredBy          User?                @relation("UserReferrals", fields: [referredByUserId], references: [id])
+  referrals           User[]               @relation("UserReferrals")
+  devices             UserDevice[]
+  sessions            Session[]
+  merchantUsers       MerchantUser[]
+  orders              Order[]
+  raffleEntries       RaffleEntry[]
+  reviews             Review[]
+  notifications       Notification[]
+  loyaltyBalance      LoyaltyBalance?
+  loyaltyTransactions LoyaltyTransaction[]
+  favourites          Favourite[]
+  merchantFollows     MerchantFollow[]
+  raffleWinners       RaffleWinner[]
+  coupons             Coupon[]
+
+  @@index([referredByUserId], name: "idx_users_referred_by")
+  @@index([createdAt], name: "idx_users_created_at")
+  @@map("identity__users")
+}
+
+model UserDevice {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  deviceFingerprint String    @map("device_fingerprint")
+  platform          String
+  osVersion         String?   @map("os_version")
+  appVersion        String?   @map("app_version")
+  pushToken         String?   @map("push_token")
+  lastSeenAt        DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, deviceFingerprint])
+  @@index([userId], name: "idx_user_devices_user")
+  @@index([deviceFingerprint], name: "idx_user_devices_fingerprint")
+  @@map("identity__user_devices")
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  deviceId         String    @map("device_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash")
+  issuedAt         DateTime  @map("issued_at") @db.Timestamptz
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz
+  lastUsedAt       DateTime  @map("last_used_at") @db.Timestamptz
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz
+  revocationReason String?   @map("revocation_reason")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId], name: "idx_sessions_user")
+  @@index([userId, expiresAt], name: "idx_sessions_active")
+  @@map("identity__sessions")
+}
+
+enum MerchantStatus {
+  pending_kyc
+  under_review
+  approved
+  rejected
+  suspended
+  offboarded
+}
+
+enum KycStatus {
+  pending
+  under_review
+  approved
+  rejected
+  info_requested
+}
+
+model Merchant {
+  id                     String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  legalName              String         @map("legal_name")
+  brandName              String         @map("brand_name")
+  trn                    String?        @unique
+  tradeLicenceNumber     String         @map("trade_licence_number")
+  tradeLicenceExpiry     DateTime       @map("trade_licence_expiry") @db.Date
+  businessEmail          String         @map("business_email")
+  businessPhone          String         @map("business_phone")
+  descriptionEn          String?        @map("description_en")
+  descriptionAr          String?        @map("description_ar")
+  logoImageKey           String?        @map("logo_image_key")
+  coverImageKey          String?        @map("cover_image_key")
+  socialLinks            Json           @default("{}") @map("social_links")
+  status                 MerchantStatus
+  kycStatus              KycStatus      @map("kyc_status")
+  commissionOverrideBps  Int?           @map("commission_override_bps")
+  payoutHoldDaysOverride Int?           @map("payout_hold_days_override")
+  categoryId             String         @map("category_id") @db.Uuid
+  signedAgreementAt      DateTime?      @map("signed_agreement_at") @db.Timestamptz
+  agreementVersion       String?        @map("agreement_version")
+  internalNotes          String?        @map("internal_notes")
+  createdAt              DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt              DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt              DateTime?      @map("deleted_at") @db.Timestamptz
+
+  category      Category         @relation(fields: [categoryId], references: [id])
+  branches      MerchantBranch[]
+  merchantUsers MerchantUser[]
+  kycDocuments  KycDocument[]
+  deals         Deal[]
+  ledgerEntries MerchantLedger[]
+  bankAccounts  BankAccount[]
+  payouts       Payout[]
+  reviews       Review[]
+  follows       MerchantFollow[]
+  coupons       Coupon[]
+
+  @@index([status], name: "idx_merchants_status")
+  @@index([brandName], name: "idx_merchants_brand_name")
+  @@index([categoryId], name: "idx_merchants_category")
+  @@map("identity__merchants")
+}
+
+model MerchantBranch {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchantId   String   @map("merchant_id") @db.Uuid
+  name         String
+  addressLine  String   @map("address_line")
+  city         String
+  emirate      String
+  country      String   @default("AE")
+  lat          Decimal  @db.Decimal(9, 6)
+  lng          Decimal  @db.Decimal(9, 6)
+  phone        String?
+  openingHours Json     @map("opening_hours")
+  photoKeys    String[] @default([]) @map("photo_keys")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  merchant    Merchant     @relation(fields: [merchantId], references: [id])
+  deals       Deal[]       @relation("DealBranches")
+  redemptions Redemption[]
+
+  @@index([merchantId], name: "idx_branches_merchant")
+  @@map("identity__merchant_branches")
+}
+
+enum MerchantRole {
+  owner
+  branch_manager
+  cashier
+  accountant
+}
+
+model MerchantUser {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchantId    String       @map("merchant_id") @db.Uuid
+  userId        String       @map("user_id") @db.Uuid
+  role          MerchantRole
+  branchesScope String[]     @default([]) @map("branches_scope") @db.Uuid
+  invitedAt     DateTime?    @map("invited_at") @db.Timestamptz
+  acceptedAt    DateTime?    @map("accepted_at") @db.Timestamptz
+  revokedAt     DateTime?    @map("revoked_at") @db.Timestamptz
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@unique([merchantId, userId])
+  @@index([userId], name: "idx_merchant_users_user")
+  @@map("identity__merchant_users")
+}
+
+enum KycDocumentType {
+  trade_licence
+  emirates_id_front
+  emirates_id_back
+  vat_certificate
+  iban_letter
+}
+
+enum KycDocumentStatus {
+  uploaded
+  under_review
+  approved
+  rejected
+  expired
+}
+
+model KycDocument {
+  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchantId      String            @map("merchant_id") @db.Uuid
+  type            KycDocumentType
+  s3Key           String            @map("s3_key")
+  mimeType        String            @map("mime_type")
+  sizeBytes       Int               @map("size_bytes")
+  expiresAt       DateTime?         @map("expires_at") @db.Date
+  ocrData         Json?             @map("ocr_data")
+  status          KycDocumentStatus
+  reviewedBy      String?           @map("reviewed_by") @db.Uuid
+  reviewedAt      DateTime?         @map("reviewed_at") @db.Timestamptz
+  rejectionReason String?           @map("rejection_reason")
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId], name: "idx_kyc_merchant")
+  @@index([status], name: "idx_kyc_status")
+  @@index([expiresAt], name: "idx_kyc_expires")
+  @@map("identity__kyc_documents")
+}
+
+enum AdminRole {
+  super
+  operations
+  finance
+  marketing
+  support
+}
+
+enum AdminStatus {
+  active
+  disabled
+}
+
+model AdminUser {
+  id                  String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email               String      @unique
+  name                String
+  passwordHash        String      @map("password_hash")
+  role                AdminRole
+  totpSecretEncrypted String?     @map("totp_secret_encrypted")
+  totpEnabledAt       DateTime?   @map("totp_enabled_at") @db.Timestamptz
+  lastLoginAt         DateTime?   @map("last_login_at") @db.Timestamptz
+  failedAttempts      Int         @default(0) @map("failed_attempts")
+  lockedUntil         DateTime?   @map("locked_until") @db.Timestamptz
+  status              AdminStatus
+  createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("identity__admin_users")
+}
+
+// --- CATALOG MODULE ---
+
+model Category {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parentId      String?  @map("parent_id") @db.Uuid
+  slug          String   @unique
+  nameEn        String   @map("name_en")
+  nameAr        String   @map("name_ar")
+  descriptionEn String?  @map("description_en")
+  descriptionAr String?  @map("description_ar")
+  icon          String?
+  sortOrder     Int      @default(0) @map("sort_order")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  parent    Category?  @relation("CategoryParent", fields: [parentId], references: [id])
+  children  Category[] @relation("CategoryParent")
+  merchants Merchant[]
+  deals     Deal[]
+
+  @@index([parentId], name: "idx_categories_parent")
+  @@map("catalog__categories")
+}
+
+enum DealType {
+  flash
+  standard
+}
+
+enum DealStatus {
+  draft
+  submitted
+  changes_requested
+  approved
+  scheduled
+  live
+  paused
+  expired
+  rejected
+}
+
+enum UsageType {
+  single_use
+  multi_use
+}
+
+model Deal {
+  id                 String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchantId         String     @map("merchant_id") @db.Uuid
+  categoryId         String     @map("category_id") @db.Uuid
+  type               DealType
+  status             DealStatus
+  titleEn            String     @map("title_en")
+  titleAr            String     @map("title_ar")
+  descriptionEn      String     @map("description_en")
+  descriptionAr      String     @map("description_ar")
+  includedEn         String     @map("included_en")
+  includedAr         String     @map("included_ar")
+  excludedEn         String?    @map("excluded_en")
+  excludedAr         String?    @map("excluded_ar")
+  finePrintEn        String     @map("fine_print_en")
+  finePrintAr        String     @map("fine_print_ar")
+  originalPriceFils  Int        @map("original_price_fils")
+  dealPriceFils      Int        @map("deal_price_fils")
+  commissionBps      Int        @map("commission_bps")
+  usageType          UsageType  @map("usage_type")
+  usesTotal          Int        @default(1) @map("uses_total")
+  inventoryTotal     Int        @map("inventory_total")
+  inventoryLeft      Int        @map("inventory_left")
+  maxPerUser         Int        @default(5) @map("max_per_user")
+  maxPerDayPerBranch Int?       @map("max_per_day_per_branch")
+  validFrom          DateTime   @map("valid_from") @db.Timestamptz
+  validUntil         DateTime   @map("valid_until") @db.Timestamptz
+  redemptionRules    Json       @map("redemption_rules")
+  heroImageKey       String     @map("hero_image_key")
+  galleryKeys        String[]   @default([]) @map("gallery_keys")
+  tags               String[]   @default([])
+  submittedAt        DateTime?  @map("submitted_at") @db.Timestamptz
+  approvedBy         String?    @map("approved_by") @db.Uuid
+  approvedAt         DateTime?  @map("approved_at") @db.Timestamptz
+  rejectedReason     String?    @map("rejected_reason")
+  viewCount          Int        @default(0) @map("view_count")
+  purchaseCount      Int        @default(0) @map("purchase_count")
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  merchant    Merchant         @relation(fields: [merchantId], references: [id])
+  category    Category         @relation(fields: [categoryId], references: [id])
+  branches    MerchantBranch[] @relation("DealBranches")
+  versions    DealVersion[]
+  orderItems  OrderItem[]
+  coupons     Coupon[]
+  favourites  Favourite[]
+  adCampaigns AdCampaign[]
+
+  @@index([status, validFrom, validUntil], name: "idx_deals_status_valid")
+  @@index([merchantId], name: "idx_deals_merchant")
+  @@index([categoryId], name: "idx_deals_category")
+  @@index([inventoryLeft], name: "idx_deals_inventory")
+  @@map("catalog__deals")
+}
+
+model DealVersion {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dealId    String   @map("deal_id") @db.Uuid
+  version   Int
+  snapshot  Json
+  createdBy String   @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  deal       Deal        @relation(fields: [dealId], references: [id])
+  orderItems OrderItem[]
+  coupons    Coupon[]
+
+  @@unique([dealId, version])
+  @@map("catalog__deal_versions")
+}
+
+model Tag {
+  id     String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug   String  @unique
+  nameEn String  @map("name_en")
+  nameAr String  @map("name_ar")
+  icon   String?
+  color  String?
+
+  @@map("catalog__tags")
+}
+
+// --- COMMERCE MODULE ---
+
+model Cart {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @unique @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  items CartItem[]
+
+  @@map("commerce__carts")
+}
+
+model CartItem {
+  id       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cartId   String   @map("cart_id") @db.Uuid
+  dealId   String   @map("deal_id") @db.Uuid
+  quantity Int
+  addedAt  DateTime @default(now()) @map("added_at") @db.Timestamptz
+
+  cart Cart @relation(fields: [cartId], references: [id])
+
+  @@unique([cartId, dealId])
+  @@map("commerce__cart_items")
+}
+
+enum OrderStatus {
+  pending
+  paid
+  failed
+  refunded
+  partially_refunded
+  cancelled
+}
+
+model Order {
+  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId            String      @map("user_id") @db.Uuid
+  status            OrderStatus
+  subtotalFils      Int         @map("subtotal_fils")
+  promoDiscountFils Int         @default(0) @map("promo_discount_fils")
+  walletCreditFils  Int         @default(0) @map("wallet_credit_fils")
+  vatFils           Int         @map("vat_fils")
+  totalFils         Int         @map("total_fils")
+  currency          String      @default("AED")
+  promoCodeId       String?     @map("promo_code_id") @db.Uuid
+  idempotencyKey    String      @map("idempotency_key")
+  referrerUserId    String?     @map("referrer_user_id") @db.Uuid
+  deviceId          String?     @map("device_id") @db.Uuid
+  metadata          Json        @default("{}")
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  paidAt            DateTime?   @map("paid_at") @db.Timestamptz
+
+  user      User        @relation(fields: [userId], references: [id])
+  items     OrderItem[]
+  payments  Payment[]
+  refunds   Refund[]
+  coupons   Coupon[]
+  promoCode PromoCode?  @relation(fields: [promoCodeId], references: [id])
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt(sort: Desc)], name: "idx_orders_user_created")
+  @@index([status, paidAt], name: "idx_orders_status_paid")
+  @@map("commerce__orders")
+}
+
+model OrderItem {
+  id                    String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderId               String @map("order_id") @db.Uuid
+  dealId                String @map("deal_id") @db.Uuid
+  dealVersionId         String @map("deal_version_id") @db.Uuid
+  merchantId            String @map("merchant_id") @db.Uuid
+  quantity              Int
+  unitPriceFils         Int    @map("unit_price_fils")
+  commissionBpsSnapshot Int    @map("commission_bps_snapshot")
+  payoutPerUnitFils     Int    @map("payout_per_unit_fils")
+
+  order       Order       @relation(fields: [orderId], references: [id])
+  deal        Deal        @relation(fields: [dealId], references: [id])
+  dealVersion DealVersion @relation(fields: [dealVersionId], references: [id])
+
+  @@map("commerce__order_items")
+}
+
+enum PromoCodeScope {
+  global
+  category
+  merchant
+  deal
+}
+
+enum DiscountType {
+  flat
+  percent
+}
+
+model PromoCode {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code              String         @unique
+  scope             PromoCodeScope
+  scopeRefId        String?        @map("scope_ref_id") @db.Uuid
+  discountType      DiscountType   @map("discount_type")
+  valueFils         Int?           @map("value_fils")
+  valueBps          Int?           @map("value_bps")
+  minOrderFils      Int?           @map("min_order_fils")
+  maxDiscountFils   Int?           @map("max_discount_fils")
+  maxUsesTotal      Int?           @map("max_uses_total")
+  usedCount         Int            @default(0) @map("used_count")
+  maxUsesPerUser    Int?           @map("max_uses_per_user")
+  firstPurchaseOnly Boolean        @default(false) @map("first_purchase_only")
+  validFrom         DateTime       @map("valid_from") @db.Timestamptz
+  validUntil        DateTime       @map("valid_until") @db.Timestamptz
+  createdBy         String         @map("created_by") @db.Uuid
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  orders Order[]
+
+  @@map("commerce__promo_codes")
+}
+
+// --- PAYMENTS MODULE ---
+
+enum PaymentProvider {
+  stripe
+  tabby
+  tamara
+  careem_pay
+}
+
+enum PaymentStatus {
+  created
+  requires_action
+  succeeded
+  failed
+  refunded
+}
+
+model Payment {
+  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderId          String          @map("order_id") @db.Uuid
+  provider         PaymentProvider
+  providerIntentId String          @map("provider_intent_id")
+  status           PaymentStatus
+  amountFils       Int             @map("amount_fils")
+  currency         String
+  method           String?
+  cardBrand        String?         @map("card_brand")
+  cardLast4        String?         @map("card_last4")
+  failureCode      String?         @map("failure_code")
+  failureMessage   String?         @map("failure_message")
+  metadata         Json            @default("{}")
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  completedAt      DateTime?       @map("completed_at") @db.Timestamptz
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@unique([provider, providerIntentId])
+  @@index([orderId], name: "idx_payments_order")
+  @@map("payments__payments")
+}
+
+model InboundWebhook {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider        String
+  eventType       String    @map("event_type")
+  providerEventId String    @map("provider_event_id")
+  signatureValid  Boolean   @map("signature_valid")
+  payload         Json
+  receivedAt      DateTime  @map("received_at") @db.Timestamptz
+  processedAt     DateTime? @map("processed_at") @db.Timestamptz
+  processAttempts Int       @default(0) @map("process_attempts")
+  lastError       String?   @map("last_error")
+
+  @@unique([provider, providerEventId])
+  @@map("payments__inbound_webhooks")
+}
+
+// --- COUPONS MODULE ---
+
+enum CouponStatus {
+  active
+  redeemed
+  used_up
+  expired
+  refunded
+  gifted_away
+}
+
+model Coupon {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderId          String       @map("order_id") @db.Uuid
+  orderItemId      String       @map("order_item_id") @db.Uuid
+  dealId           String       @map("deal_id") @db.Uuid
+  dealVersionId    String       @map("deal_version_id") @db.Uuid
+  merchantId       String       @map("merchant_id") @db.Uuid
+  userId           String       @map("user_id") @db.Uuid
+  originalUserId   String       @map("original_user_id") @db.Uuid
+  shortCode        String       @unique @map("short_code")
+  qrTokenSignature String       @map("qr_token_signature")
+  pinHash          String       @map("pin_hash")
+  usageType        UsageType    @map("usage_type")
+  usesTotal        Int          @map("uses_total")
+  usesRemaining    Int          @map("uses_remaining")
+  status           CouponStatus
+  validFrom        DateTime     @map("valid_from") @db.Timestamptz
+  expiresAt        DateTime     @map("expires_at") @db.Timestamptz
+  lastRedeemedAt   DateTime?    @map("last_redeemed_at") @db.Timestamptz
+  lockedUntil      DateTime?    @map("locked_until") @db.Timestamptz
+  pinAttempts      Int          @default(0) @map("pin_attempts")
+  payoutAmountFils Int          @map("payout_amount_fils")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  order       Order       @relation(fields: [orderId], references: [id])
+  deal        Deal        @relation(fields: [dealId], references: [id])
+  dealVersion DealVersion @relation(fields: [dealVersionId], references: [id])
+  merchant    Merchant    @relation(fields: [merchantId], references: [id])
+  user        User        @relation(fields: [userId], references: [id])
+
+  redemptions     Redemption[]
+  pinAttemptsLog  CouponPinAttempt[]
+  breakageEntries BreakageLedger[]
+  refundEntries   Refund[]
+  reviews         Review[]
+
+  @@index([userId, status], name: "idx_coupons_user_status")
+  @@index([merchantId, status], name: "idx_coupons_merchant_status")
+  @@index([dealId], name: "idx_coupons_deal")
+  @@index([expiresAt], name: "idx_coupons_expires_active")
+  @@map("coupons__coupons")
+}
+
+enum PinResult {
+  success
+  wrong_pin
+  locked
+}
+
+model CouponPinAttempt {
+  id                String    @id @default(uuid()) @db.Uuid
+  couponId          String    @map("coupon_id") @db.Uuid
+  result            PinResult
+  sourceIp          String?   @map("source_ip") @db.Inet
+  deviceFingerprint String?   @map("device_fingerprint")
+  cashierUserId     String?   @map("cashier_user_id") @db.Uuid
+  attemptedAt       DateTime  @map("attempted_at") @db.Timestamptz
+
+  coupon Coupon @relation(fields: [couponId], references: [id])
+
+  @@index([couponId, attemptedAt(sort: Desc)], name: "idx_pin_attempts_coupon_attempted")
+  @@map("coupons__coupon_pin_attempts")
+}
+
+// --- REDEMPTION MODULE ---
+
+enum RedemptionSource {
+  online
+  offline_synced
+}
+
+model Redemption {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  couponId          String           @map("coupon_id") @db.Uuid
+  branchId          String           @map("branch_id") @db.Uuid
+  cashierUserId     String           @map("cashier_user_id") @db.Uuid
+  merchantId        String           @map("merchant_id") @db.Uuid
+  deviceFingerprint String           @map("device_fingerprint")
+  source            RedemptionSource
+  redeemedAt        DateTime         @map("redeemed_at") @db.Timestamptz
+
+  coupon Coupon         @relation(fields: [couponId], references: [id])
+  branch MerchantBranch @relation(fields: [branchId], references: [id])
+
+  @@index([couponId], name: "idx_redemptions_coupon")
+  @@index([merchantId, redeemedAt(sort: Desc)], name: "idx_redemptions_merchant_redeemed")
+  @@index([branchId, redeemedAt(sort: Desc)], name: "idx_redemptions_branch_redeemed")
+  @@map("redemption__redemptions")
+}
+
+model RedemptionQueueOffline {
+  id                String    @id @default(uuid()) @db.Uuid
+  couponId          String    @map("coupon_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  cashierUserId     String    @map("cashier_user_id") @db.Uuid
+  deviceFingerprint String    @map("device_fingerprint")
+  signature         String
+  attemptedAt       DateTime  @map("attempted_at") @db.Timestamptz
+  syncedAt          DateTime? @map("synced_at") @db.Timestamptz
+  syncResult        String?   @map("sync_result")
+
+  @@map("redemption__queue_offline")
+}
+
+// --- WALLET MODULE ---
+
+enum LedgerEntryType {
+  pending_credit
+  pending_release
+  available_credit
+  available_debit
+  paid_out
+  adjustment
+  reversal
+}
+
+enum LedgerReferenceKind {
+  coupon_purchase
+  coupon_redemption
+  coupon_refund
+  payout
+  chargeback
+  adjustment
+}
+
+model MerchantLedger {
+  id             String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchantId     String              @map("merchant_id") @db.Uuid
+  entryType      LedgerEntryType     @map("entry_type")
+  amountFils     Int                 @map("amount_fils")
+  referenceKind  LedgerReferenceKind @map("reference_kind")
+  referenceId    String              @map("reference_id") @db.Uuid
+  availableAfter DateTime?           @map("available_after") @db.Timestamptz
+  description    String?
+  createdBy      String?             @map("created_by") @db.Uuid
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz
+
+  merchant    Merchant         @relation(fields: [merchantId], references: [id])
+  payoutItems PayoutLineItem[]
+
+  @@index([merchantId, createdAt(sort: Desc)], name: "idx_ledger_merchant_created")
+  @@index([referenceKind, referenceId], name: "idx_ledger_reference")
+  @@index([availableAfter], name: "idx_ledger_pending_release")
+  @@map("wallet__merchant_ledger")
+}
+
+model BreakageLedger {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  couponId     String   @map("coupon_id") @db.Uuid
+  merchantId   String   @map("merchant_id") @db.Uuid
+  amountFils   Int      @map("amount_fils")
+  recognizedAt DateTime @map("recognized_at") @db.Timestamptz
+
+  coupon Coupon @relation(fields: [couponId], references: [id])
+
+  @@map("wallet__breakage_ledger")
+}
+
+// --- PAYOUTS MODULE ---
+
+model BankAccount {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchantId String    @map("merchant_id") @db.Uuid
+  iban       String
+  bankName   String    @map("bank_name")
+  holderName String    @map("holder_name")
+  isPrimary  Boolean   @default(false) @map("is_primary")
+  verifiedAt DateTime? @map("verified_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+  payouts  Payout[]
+
+  @@unique([merchantId, iban])
+  @@map("payouts__bank_accounts")
+}
+
+enum PayoutStatus {
+  requested
+  approved
+  in_transit
+  paid
+  failed
+  cancelled
+}
+
+enum PayoutProvider {
+  stripe_connect
+  manual_bank
+}
+
+model Payout {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchantId       String         @map("merchant_id") @db.Uuid
+  bankAccountId    String         @map("bank_account_id") @db.Uuid
+  amountFils       Int            @map("amount_fils")
+  providerFeesFils Int            @default(0) @map("provider_fees_fils")
+  status           PayoutStatus
+  provider         PayoutProvider
+  providerPayoutId String?        @map("provider_payout_id")
+  bankReference    String?        @map("bank_reference")
+  requestedBy      String         @map("requested_by") @db.Uuid
+  approvedBy       String?        @map("approved_by") @db.Uuid
+  requestedAt      DateTime       @map("requested_at") @db.Timestamptz
+  approvedAt       DateTime?      @map("approved_at") @db.Timestamptz
+  paidAt           DateTime?      @map("paid_at") @db.Timestamptz
+  failedAt         DateTime?      @map("failed_at") @db.Timestamptz
+  failureReason    String?        @map("failure_reason")
+  statementPdfKey  String?        @map("statement_pdf_key")
+
+  merchant    Merchant         @relation(fields: [merchantId], references: [id])
+  bankAccount BankAccount      @relation(fields: [bankAccountId], references: [id])
+  lineItems   PayoutLineItem[]
+
+  @@map("payouts__payouts")
+}
+
+model PayoutLineItem {
+  id            String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  payoutId      String @map("payout_id") @db.Uuid
+  ledgerEntryId String @map("ledger_entry_id") @db.Uuid
+  amountFils    Int    @map("amount_fils")
+
+  payout      Payout         @relation(fields: [payoutId], references: [id])
+  ledgerEntry MerchantLedger @relation(fields: [ledgerEntryId], references: [id])
+
+  @@unique([payoutId, ledgerEntryId])
+  @@map("payouts__payout_line_items")
+}
+
+// --- REFUNDS MODULE ---
+
+enum RefundReason {
+  user_self_service
+  merchant_failure
+  misrepresentation
+  goodwill
+  duplicate
+  fraud
+  other
+}
+
+enum RefundStatus {
+  pending
+  completed
+  failed
+}
+
+model Refund {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderId          String       @map("order_id") @db.Uuid
+  couponId         String?      @map("coupon_id") @db.Uuid
+  amountFils       Int          @map("amount_fils")
+  reason           RefundReason
+  notes            String?
+  initiatedBy      String       @map("initiated_by") @db.Uuid
+  initiatedByRole  String       @map("initiated_by_role")
+  provider         String
+  providerRefundId String?      @map("provider_refund_id")
+  status           RefundStatus
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  completedAt      DateTime?    @map("completed_at") @db.Timestamptz
+
+  order  Order   @relation(fields: [orderId], references: [id])
+  coupon Coupon? @relation(fields: [couponId], references: [id])
+
+  @@map("refunds__refunds")
+}
+
+// --- RAFFLES MODULE ---
+
+enum RaffleStatus {
+  draft
+  scheduled
+  active
+  drawing
+  completed
+  cancelled
+}
+
+model Raffle {
+  id                    String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nameEn                String       @map("name_en")
+  nameAr                String       @map("name_ar")
+  descriptionEn         String?      @map("description_en")
+  descriptionAr         String?      @map("description_ar")
+  status                RaffleStatus
+  periodStart           DateTime     @map("period_start") @db.Timestamptz
+  periodEnd             DateTime     @map("period_end") @db.Timestamptz
+  drawAt                DateTime     @map("draw_at") @db.Timestamptz
+  seedCommitmentHash    String       @map("seed_commitment_hash")
+  commitmentPublishedAt DateTime     @map("commitment_published_at") @db.Timestamptz
+  seedRevealed          String?      @map("seed_revealed")
+  seedRevealedAt        DateTime?    @map("seed_revealed_at") @db.Timestamptz
+  publicBlockReference  String?      @map("public_block_reference")
+  tcsUrl                String       @map("tcs_url")
+  totalPrizeValueFils   Int          @map("total_prize_value_fils")
+  createdBy             String       @map("created_by") @db.Uuid
+  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  prizes  RafflePrize[]
+  rules   RaffleRule[]
+  entries RaffleEntry[]
+  winners RaffleWinner[]
+
+  @@map("raffles__raffles")
+}
+
+model RafflePrize {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  raffleId      String   @map("raffle_id") @db.Uuid
+  tier          Int
+  titleEn       String   @map("title_en")
+  titleAr       String   @map("title_ar")
+  descriptionEn String?  @map("description_en")
+  descriptionAr String?  @map("description_ar")
+  valueFils     Int      @map("value_fils")
+  quantity      Int      @default(1)
+  photoKeys     String[] @default([]) @map("photo_keys")
+
+  raffle  Raffle         @relation(fields: [raffleId], references: [id])
+  winners RaffleWinner[]
+
+  @@map("raffles__raffle_prizes")
+}
+
+model RaffleRule {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  raffleId  String @map("raffle_id") @db.Uuid
+  ruleDsl   Json   @map("rule_dsl")
+  sortOrder Int    @default(0) @map("sort_order")
+
+  raffle Raffle @relation(fields: [raffleId], references: [id])
+
+  @@map("raffles__raffle_rules")
+}
+
+enum RaffleEntrySource {
+  purchase
+  referral
+  bonus
+  free_entry
+}
+
+model RaffleEntry {
+  id        String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  raffleId  String            @map("raffle_id") @db.Uuid
+  userId    String            @map("user_id") @db.Uuid
+  source    RaffleEntrySource
+  sourceRef String?           @map("source_ref") @db.Uuid
+  weight    Int               @default(1)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  raffle Raffle @relation(fields: [raffleId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([raffleId], name: "idx_entries_raffle")
+  @@index([userId, raffleId], name: "idx_entries_user_raffle")
+  @@map("raffles__raffle_entries")
+}
+
+model RaffleWinner {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  raffleId       String    @map("raffle_id") @db.Uuid
+  prizeId        String    @map("prize_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  winningEntryId String    @map("winning_entry_id") @db.Uuid
+  drawnAt        DateTime  @map("drawn_at") @db.Timestamptz
+  notifiedAt     DateTime? @map("notified_at") @db.Timestamptz
+  claimedAt      DateTime? @map("claimed_at") @db.Timestamptz
+  fulfilledAt    DateTime? @map("fulfilled_at") @db.Timestamptz
+  proofPhotoKey  String?   @map("proof_photo_key")
+  notes          String?
+
+  raffle Raffle      @relation(fields: [raffleId], references: [id])
+  prize  RafflePrize @relation(fields: [prizeId], references: [id])
+  user   User        @relation(fields: [userId], references: [id])
+
+  @@map("raffles__raffle_winners")
+}
+
+// --- LOYALTY MODULE ---
+
+enum LoyaltyTier {
+  bronze
+  silver
+  gold
+}
+
+model LoyaltyBalance {
+  userId            String      @id @map("user_id") @db.Uuid
+  points            Int         @default(0)
+  walletCreditFils  Int         @default(0) @map("wallet_credit_fils")
+  tier              LoyaltyTier @default(bronze)
+  lifetimeSpentFils Int         @default(0) @map("lifetime_spent_fils")
+  updatedAt         DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("loyalty__loyalty_balances")
+}
+
+enum LoyaltyTransactionKind {
+  earned
+  redeemed
+  expired
+  adjustment
+}
+
+model LoyaltyTransaction {
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                String                 @map("user_id") @db.Uuid
+  kind                  LoyaltyTransactionKind
+  pointsDelta           Int                    @map("points_delta")
+  walletCreditDeltaFils Int                    @default(0) @map("wallet_credit_delta_fils")
+  referenceKind         String?                @map("reference_kind")
+  referenceId           String?                @map("reference_id") @db.Uuid
+  description           String?
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("loyalty__loyalty_transactions")
+}
+
+enum ReferralStatus {
+  pending
+  credited
+  abandoned
+  fraudulent
+}
+
+model Referral {
+  id                       String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  referrerUserId           String         @map("referrer_user_id") @db.Uuid
+  refereeUserId            String         @unique @map("referee_user_id") @db.Uuid
+  referrerCreditFils       Int            @map("referrer_credit_fils")
+  refereeCreditFils        Int            @map("referee_credit_fils")
+  refereeFirstRedemptionAt DateTime?      @map("referee_first_redemption_at") @db.Timestamptz
+  status                   ReferralStatus
+  createdAt                DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("loyalty__referrals")
+}
+
+// --- REVIEWS MODULE ---
+
+enum ReviewStatus {
+  pending
+  published
+  hidden
+  flagged
+}
+
+model Review {
+  id         String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  merchantId String       @map("merchant_id") @db.Uuid
+  couponId   String       @unique @map("coupon_id") @db.Uuid
+  rating     Int          @db.SmallInt
+  bodyEn     String?      @map("body_en")
+  language   String       @default("en")
+  status     ReviewStatus
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  user     User     @relation(fields: [userId], references: [id])
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+  coupon   Coupon   @relation(fields: [couponId], references: [id])
+
+  responses ReviewResponse[]
+
+  @@index([merchantId, status], name: "idx_reviews_merchant_status")
+  @@map("reviews__reviews")
+}
+
+model ReviewResponse {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reviewId       String   @map("review_id") @db.Uuid
+  merchantUserId String   @map("merchant_user_id") @db.Uuid
+  body           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  review Review @relation(fields: [reviewId], references: [id])
+
+  @@map("reviews__review_responses")
+}
+
+// --- NOTIFICATIONS MODULE ---
+
+enum NotificationChannel {
+  push
+  email
+  sms
+  whatsapp
+  in_app
+}
+
+enum NotificationStatus {
+  queued
+  sent
+  delivered
+  failed
+}
+
+model Notification {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId            String              @map("user_id") @db.Uuid
+  channel           NotificationChannel
+  templateKey       String              @map("template_key")
+  payload           Json
+  status            NotificationStatus
+  providerMessageId String?             @map("provider_message_id")
+  failureReason     String?             @map("failure_reason")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  sentAt            DateTime?           @map("sent_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("notifications__notifications")
+}
+
+model NotificationPreference {
+  userId            String  @id @map("user_id") @db.Uuid
+  pushDrops         Boolean @default(true) @map("push_drops")
+  pushFlash         Boolean @default(true) @map("push_flash")
+  pushRaffle        Boolean @default(true) @map("push_raffle")
+  pushExpiry        Boolean @default(true) @map("push_expiry")
+  pushMarketing     Boolean @default(false) @map("push_marketing")
+  emailMarketing    Boolean @default(false) @map("email_marketing")
+  smsMarketing      Boolean @default(false) @map("sms_marketing")
+  whatsappMarketing Boolean @default(false) @map("whatsapp_marketing")
+
+  @@map("notifications__notification_preferences")
+}
+
+model PushDevice {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  platform     String
+  token        String   @unique
+  appVersion   String   @map("app_version")
+  registeredAt DateTime @map("registered_at") @db.Timestamptz
+  lastSeenAt   DateTime @map("last_seen_at") @db.Timestamptz
+
+  @@map("notifications__push_devices")
+}
+
+// --- ADS MODULE ---
+
+enum AdChannel {
+  meta
+  tiktok
+}
+
+enum AdObjective {
+  traffic
+  conversions
+  installs
+}
+
+enum AdStatus {
+  pending
+  active
+  paused
+  completed
+  failed
+}
+
+model AdCampaign {
+  id                 String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dealId             String      @map("deal_id") @db.Uuid
+  channel            AdChannel
+  providerCampaignId String      @map("provider_campaign_id")
+  objective          AdObjective
+  audienceTemplateId String?     @map("audience_template_id") @db.Uuid
+  budgetFilsDaily    Int?        @map("budget_fils_daily")
+  budgetFilsLifetime Int?        @map("budget_fils_lifetime")
+  startAt            DateTime    @map("start_at") @db.Timestamptz
+  endAt              DateTime?   @map("end_at") @db.Timestamptz
+  status             AdStatus
+  autoPauseRules     Json?       @map("auto_pause_rules")
+  createdBy          String      @map("created_by") @db.Uuid
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  deal Deal @relation(fields: [dealId], references: [id])
+
+  @@map("ads__ad_campaigns")
+}
+
+model AdCampaignMetric {
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaignId            String   @map("campaign_id") @db.Uuid
+  metricDate            DateTime @map("metric_date") @db.Date
+  spendFils             Int      @map("spend_fils")
+  impressions           Int
+  clicks                Int
+  installs              Int      @default(0)
+  purchases             Int      @default(0)
+  attributedRevenueFils Int      @default(0) @map("attributed_revenue_fils")
+
+  @@unique([campaignId, metricDate])
+  @@map("ads__ad_campaign_metrics")
+}
+
+model AdAudienceTemplate {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String
+  description String?
+  metaSpec    Json?    @map("meta_spec")
+  tiktokSpec  Json?    @map("tiktok_spec")
+  createdAt   DateTime @map("created_at") @db.Timestamptz
+
+  @@map("ads__audience_templates")
+}
+
+// --- INVOICING MODULE ---
+
+enum InvoiceType {
+  consumer_tax
+  merchant_commission
+  merchant_payout_statement
+}
+
+model Invoice {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoiceNumber   String      @unique @map("invoice_number")
+  type            InvoiceType
+  partyUserId     String?     @map("party_user_id") @db.Uuid
+  partyMerchantId String?     @map("party_merchant_id") @db.Uuid
+  subtotalFils    Int         @map("subtotal_fils")
+  vatFils         Int         @map("vat_fils")
+  totalFils       Int         @map("total_fils")
+  currency        String
+  pdfKey          String      @map("pdf_key")
+  xmlKey          String?     @map("xml_key")
+  issuedAt        DateTime    @map("issued_at") @db.Timestamptz
+  metadata        Json        @default("{}")
+
+  lineItems InvoiceLineItem[]
+
+  @@map("invoicing__invoices")
+}
+
+model InvoiceLineItem {
+  id            String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoiceId     String  @map("invoice_id") @db.Uuid
+  description   String
+  quantity      Int
+  unitPriceFils Int     @map("unit_price_fils")
+  vatRateBps    Int     @default(500) @map("vat_rate_bps")
+  subtotalFils  Int     @map("subtotal_fils")
+  vatFils       Int     @map("vat_fils")
+  totalFils     Int     @map("total_fils")
+  referenceKind String? @map("reference_kind")
+  referenceId   String? @map("reference_id") @db.Uuid
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@map("invoicing__invoice_line_items")
+}
+
+// --- FAVOURITES & FOLLOWS ---
+
+model Favourite {
+  userId    String   @map("user_id") @db.Uuid
+  dealId    String   @map("deal_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+  deal Deal @relation(fields: [dealId], references: [id])
+
+  @@id([userId, dealId])
+  @@map("favourites__favourites")
+}
+
+model MerchantFollow {
+  userId     String   @map("user_id") @db.Uuid
+  merchantId String   @map("merchant_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user     User     @relation(fields: [userId], references: [id])
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+
+  @@id([userId, merchantId])
+  @@map("favourites__merchant_follows")
+}
+
+// --- AUDIT MODULE ---
+
+model AuditLog {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  actorRole   String   @map("actor_role")
+  action      String
+  targetType  String   @map("target_type")
+  targetId    String?  @map("target_id") @db.Uuid
+  beforeState Json?    @map("before_state")
+  afterState  Json?    @map("after_state")
+  sourceIp    String?  @map("source_ip") @db.Inet
+  userAgent   String?  @map("user_agent")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([actorUserId, createdAt(sort: Desc)], name: "idx_audit_actor_created")
+  @@index([targetType, targetId], name: "idx_audit_target")
+  @@map("audit__audit_logs")
+}
+
+// --- SYSTEM TABLES ---
+
+model OutboxEvent {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventName       String    @map("event_name")
+  eventVersion    Int       @map("event_version")
+  payload         Json
+  occurredAt      DateTime  @map("occurred_at") @db.Timestamptz
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz
+  publishAttempts Int       @default(0) @map("publish_attempts")
+  lastError       String?   @map("last_error")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("system__outbox_events")
+}
+
+model FeatureFlag {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key         String   @unique
+  enabled     Boolean  @default(false)
+  rules       Json     @default("{}")
+  description String?
+  updatedBy   String?  @map("updated_by") @db.Uuid
+  updatedAt   DateTime @map("updated_at") @db.Timestamptz
+
+  @@map("system__feature_flags")
+}
+
+model AppVersion {
+  platform             String   @id
+  minimumVersion       String   @map("minimum_version")
+  recommendedVersion   String   @map("recommended_version")
+  forceUpdateMessageEn String?  @map("force_update_message_en")
+  forceUpdateMessageAr String?  @map("force_update_message_ar")
+  updatedAt            DateTime @map("updated_at") @db.Timestamptz
+
+  @@map("system__app_versions")
 }
