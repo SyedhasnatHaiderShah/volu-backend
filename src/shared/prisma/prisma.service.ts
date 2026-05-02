@@ -1,17 +1,27 @@
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
-import { extendPrismaClient } from './prisma.extension';
+import { ConfigService } from '@nestjs/config';
+
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
-  public readonly client;
-  constructor() {
+  public readonly client: any;
+  constructor(private readonly config: ConfigService) {
+    const { PrismaClient } = require('@prisma/client');
+    const { extendPrismaClient } = require('./prisma.extension');
     const prisma = new PrismaClient();
     this.client = extendPrismaClient(prisma);
   }
   async onModuleInit() {
-    await (this.client as any).$connect();
+    try {
+        await this.client.$connect();
+    } catch (e) {
+        console.warn('Could not connect to database, skipping onModuleInit');
+    }
   }
   async onModuleDestroy() {
-    await (this.client as any).$disconnect();
+    try {
+        await this.client.$disconnect();
+    } catch (e) {
+        // Ignore
+    }
   }
 }

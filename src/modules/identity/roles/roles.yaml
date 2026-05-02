@@ -1,0 +1,64 @@
+roles:
+  user:
+    description: "Regular app user"
+    permissions:
+      - "profile:read"
+      - "profile:write"
+      - "orders:read"
+      - "coupons:read"
+      - "coupons:redeem"
+  merchant_owner:
+    description: "Merchant owner with full access to their merchant data"
+    permissions:
+      - "merchant:read"
+      - "merchant:write"
+      - "branches:manage"
+      - "staff:manage"
+      - "deals:manage"
+      - "payouts:request"
+  merchant_branch_manager:
+    description: "Manages one or more branches"
+    permissions:
+      - "merchant:read"
+      - "branches:read"
+      - "deals:read"
+      - "redemptions:read"
+      - "staff:read"
+  merchant_cashier:
+    description: "Handles redemptions at a branch"
+    permissions:
+      - "coupons:verify"
+      - "coupons:redeem"
+  merchant_accountant:
+    description: "Financial access for a merchant"
+    permissions:
+      - "merchant:read"
+      - "ledger:read"
+      - "payouts:read"
+  admin_super:
+    description: "Platform super admin"
+    permissions: ["*"]
+  admin_operations:
+    description: "Operations admin"
+    permissions:
+      - "merchants:manage"
+      - "deals:review"
+      - "users:read"
+  admin_finance:
+    description: "Finance admin"
+    permissions:
+      - "payouts:manage"
+      - "ledger:read"
+      - "reporting:read"
+  admin_marketing:
+    description: "Marketing admin"
+    permissions:
+      - "ads:manage"
+      - "notifications:send"
+      - "raffles:manage"
+  admin_support:
+    description: "Customer support admin"
+    permissions:
+      - "users:read"
+      - "orders:read"
+      - "refunds:process"
